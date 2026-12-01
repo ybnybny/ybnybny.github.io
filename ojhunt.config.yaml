@@ -19,7 +19,10 @@ accounts:
     username: ybnybny
   - crawler: loj
     username: ybnybny
-  - crawler: leetcode      # 填 leetcode.com/u/xxx/ 里的那串 username（不是昵称）
+  # 力扣中国站（leetcode.cn）。账号在 leetcode.cn/u/xxx/ 里，国际站查不到这个人。
+  # leetcode_cn 不在 OJHunt Lite 里（那个 crawler 已归档），由 tools/ojhunt-fetch.py 自己抓。
+  # 如果你在国际站 leetcode.com 也有账号，另起一行写 crawler: leetcode，两个是不同平台。
+  - crawler: leetcode_cn
     username: "determined-zhukovskydil"
   # 下面是还没填的，留空 = 自动跳过，填上就生效
   - crawler: atcoder

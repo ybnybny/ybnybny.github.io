@@ -28,6 +28,85 @@ DEFAULT_OUTPUT = ROOT / "data" / "ojhunt.json"
 # 只保留页面要用的字段。solved_list 是几千个题目 ID，留着会让 JSON 和提交记录白白变胖
 KEEP_FIELDS = ("crawler", "title", "username", "success", "solved", "submissions", "error")
 
+# ------------------------------------------------------------
+#  本地补充抓取
+# ------------------------------------------------------------
+# 有些平台的 crawler 在 OJHunt Lite 里已经被归档（不在 src/ojhunt/crawlers 下），
+# 但页面上还是想显示。这类平台没法交给 ojhunt 跑，就由本文件自己抓，
+# 结果和 ojhunt 的输出拼在一起，对 Hugo 来说完全一样。
+#
+# 目前只有一个：
+#   leetcode_cn   力扣中国站 leetcode.cn。注意国际站是 crawler: leetcode，
+#                 两个站的账号不通用，leetcode.cn 的用户名在国际站查不到。
+LOCAL_CRAWLERS = ("leetcode_cn",)
+
+_LEETCODE_CN_URL = "https://leetcode.cn/graphql"
+# numAcceptedQuestions 是「各难度 AC 的题目数」，加起来就是通过数。
+# leetcode.cn 没有公开的提交次数，所以 submissions 只能记 0（页面上不显示这一列）。
+#
+# 为什么还要多查一个 userProfilePublicProfile：用户不存在时，leetcode.cn 不会报错，
+# 而是返回一个空的 numAcceptedQuestions，跟「一题都没过」长得一模一样。
+# 只有 publicProfile 为 null 才能确定是查无此人。
+_LEETCODE_CN_QUERY = """
+query userQuestionProgress($userSlug: String!) {
+  userProfilePublicProfile(userSlug: $userSlug) { username }
+  userProfileUserQuestionProgress(userSlug: $userSlug) {
+    numAcceptedQuestions { difficulty count }
+  }
+}
+"""
+
+
+def fetch_leetcode_cn(username: str) -> dict:
+    """查力扣中国站，返回和 ojhunt 相同形状的一条 result。"""
+    import urllib.error
+    import urllib.request
+
+    result = {
+        "crawler": "leetcode_cn",
+        "title": "LeetCode（力扣）",
+        "username": username,
+        "success": False,
+    }
+    body = json.dumps(
+        {"query": _LEETCODE_CN_QUERY, "variables": {"userSlug": username}}
+    ).encode("utf-8")
+    request = urllib.request.Request(
+        _LEETCODE_CN_URL,
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Referer": "https://leetcode.cn/",
+            "User-Agent": "ojhunt-fetch/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        result["error"] = f"请求失败：{exc}"
+        return result
+
+    data = payload.get("data") or {}
+    if not data.get("userProfilePublicProfile"):
+        errors = payload.get("errors") or []
+        message = errors[0].get("message") if errors else "用户不存在"
+        result["error"] = str(message)
+        return result
+
+    progress = data.get("userProfileUserQuestionProgress") or {}
+    counts = progress.get("numAcceptedQuestions") or []
+    result.update(
+        success=True,
+        solved=sum(int(item.get("count") or 0) for item in counts),
+        submissions=0,
+    )
+    return result
+
+
+LOCAL_FETCHERS = {"leetcode_cn": fetch_leetcode_cn}
+
 
 def load_config(path: Path) -> dict:
     """读取配置。.json 用标准库，.yaml 需要 pyyaml（CI 里会装）。"""
@@ -47,9 +126,9 @@ def load_config(path: Path) -> dict:
     return yaml.safe_load(text) or {}
 
 
-def collect_targets(config: dict) -> list[str]:
-    """把 accounts 转成 ojhunt 要的 username@crawler 参数，跳过没填完的。"""
-    targets: list[str] = []
+def iter_accounts(config: dict) -> list[tuple[str, str]]:
+    """把 accounts 规整成 (crawler, username)，跳过没填完的。"""
+    accounts: list[tuple[str, str]] = []
     for index, account in enumerate(config.get("accounts") or [], start=1):
         if not isinstance(account, dict):
             print(f"跳过第 {index} 项：格式应该是带 crawler / username 的映射", file=sys.stderr)
@@ -60,8 +139,41 @@ def collect_targets(config: dict) -> list[str]:
             # 空 username 是“还没填”的正常状态，不是错误，所以只提示不报错
             print(f"跳过第 {index} 项：crawler 或 username 为空", file=sys.stderr)
             continue
-        targets.append(f"{username}@{crawler}")
-    return targets
+        accounts.append((crawler, username))
+    return accounts
+
+
+def collect_targets(accounts: list[tuple[str, str]]) -> list[str]:
+    """把账号转成 ojhunt 要的 username@crawler 参数，本地实现的那几个不交给它。"""
+    return [
+        f"{username}@{crawler}"
+        for crawler, username in accounts
+        if crawler not in LOCAL_FETCHERS
+    ]
+
+
+def collect_local_targets(accounts: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """挑出由本文件自己抓的账号。"""
+    return [
+        (crawler, username) for crawler, username in accounts if crawler in LOCAL_FETCHERS
+    ]
+
+
+def merge_local_results(payload: dict, local_results: list[dict]) -> dict:
+    """把本地抓到的结果并进 ojhunt 的输出。
+
+    summary 里的 ok / failed 先删掉，让 normalize() 按合并后的 results 重新数，
+    否则本地平台永远不计入「N 个平台」。
+    """
+    if not local_results:
+        return payload
+    payload.setdefault("results", []).extend(local_results)
+    summary = payload.setdefault("summary", {})
+    extra = sum(int(r.get("solved") or 0) for r in local_results if r.get("success"))
+    summary["unique_solved"] = int(summary.get("unique_solved") or 0) + extra
+    summary.pop("ok", None)
+    summary.pop("failed", None)
+    return payload
 
 
 def ojhunt_command(targets: list[str]) -> list[str]:
@@ -136,14 +248,23 @@ def main() -> int:
     if args.from_json:
         payload = json.loads(args.from_json.read_text(encoding="utf-8"))
     else:
-        targets = collect_targets(load_config(args.config))
-        if not targets:
+        accounts = iter_accounts(load_config(args.config))
+        targets = collect_targets(accounts)
+        local_targets = collect_local_targets(accounts)
+        if not targets and not local_targets:
             print("没有需要查询的账号（ojhunt.config.yaml 里的 username 都是空的？）", file=sys.stderr)
             return 0
         if args.dry_run:
-            print("将要执行：ojhunt --json " + " ".join(targets))
+            if targets:
+                print("将要执行：ojhunt --json " + " ".join(targets))
+            for crawler, username in local_targets:
+                print(f"将要在本地抓取：{username}@{crawler}")
             return 0
-        payload = run_ojhunt(targets)
+        payload = run_ojhunt(targets) if targets else {}
+        local_results = [
+            LOCAL_FETCHERS[crawler](username) for crawler, username in local_targets
+        ]
+        payload = merge_local_results(payload, local_results)
 
     data = normalize(payload)
     summary = data["summary"]

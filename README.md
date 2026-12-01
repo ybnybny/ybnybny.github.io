@@ -141,7 +141,7 @@ content/source.md         Source 专供订阅源的载体（只产出 xml，没�
 data/source.yaml          Source 投递清单（决定哪几篇进 /source/index.xml）
 data/ojhunt.json          进程页刷题记录的数据（脚本生成，不要手改）
 ojhunt.config.yaml        进程页刷题记录的账号清单（加平台只改这里）
-tools/ojhunt-fetch.py     调 OJHunt Lite 抓取，生成 data/ojhunt.json
+tools/ojhunt-fetch.py     调 OJHunt Lite 抓取（外加 leetcode.cn），生成 data/ojhunt.json
 data/friends.yaml         链接页数据（增删改只动这个文件）
 hugo.yaml                 全部站点配置（含顶部导航）
 layouts/                  模板
@@ -425,13 +425,14 @@ accounts:
 ```
 
 - `crawler` 必须是 OJHunt Lite 支持的平台名，**目前共 41 个**。完整清单和每个平台 `username` 该填什么，都列在 `ojhunt.config.yaml` 的注释里，直接照着抄；也可以用 `ojhunt --list` 查
+- **唯一例外是 `leetcode_cn`（力扣中国站）**。OJHunt Lite 里的 `leetcode` 查的是国际站 `leetcode.com`，而 `leetcode_cn` 那个 crawler 已被上游归档，所以这个平台由 `tools/ojhunt-fetch.py` 自己请求 `leetcode.cn` 的接口，结果和 ojhunt 的输出拼在一起。两个站账号**不通用**：`leetcode.cn` 的用户名填到 `crawler: leetcode` 会显示「查询失败」
 - `username` 留空的那一行会被**自动跳过**，所以可以先把想加的平台全写上，再慢慢填
 - 全部为空 = **不显示**这一块，不会出现空标题
 - 洛谷、牛客、LOJ、UOJ、HDU、POJ 等中文平台都**不需要登录**，填上就能查；`cses`、`vjudge` 需要账号密码，不能写进这个文件（见下面「两个注意点」）
 
 > **各平台的用户名不是同一个东西**，这是最容易配错的地方：CodeForces 是 handle，洛谷是用户名或 UID，牛客**必须**是纯数字用户 ID，AtCoder 是 username。填错的表现是该行显示「查询失败」或查到的数字明显不对。
 
-**只显示通过数，不显示提交数。** 这不是偷懒：提交数在好几个平台口径都不干净——洛谷取的是「提交过的**题目数**」（`submittedProblemCount`），UOJ 的提交记录页要登录、crawler 拿不到只能用通过数顶替，POJ 拿不到总数时退回按日志统计会偏低，AtCoder 干脆就是「AC 过的题目数」。横向比没有意义，所以表格里只留通过数。`data/ojhunt.json` 里仍然带着 `submissions` 字段，想加回来在 `layouts/partials/ojhunt.html` 补一列即可。
+**只显示通过数，不显示提交数。** 这不是偷懒：提交数在好几个平台口径都不干净——洛谷取的是「提交过的**题目数**」（`submittedProblemCount`），UOJ 的提交记录页要登录、crawler 拿不到只能用通过数顶替，POJ 拿不到总数时退回按日志统计会偏低，AtCoder 干脆就是「AC 过的题目数」。横向比没有意义，所以表格里只留通过数。`data/ojhunt.json` 里仍然带着 `submissions` 字段，想加回来在 `layouts/partials/ojhunt.html` 补一列即可（`leetcode_cn` 拿不到提交次数，这项恒为 0）。
 
 #### 改完怎么生效
 
