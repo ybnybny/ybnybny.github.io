@@ -19,6 +19,8 @@ accounts:
     username: ybnybny
   - crawler: loj
     username: ybnybny
+  - crawler: leetcode      # 填 leetcode.com/u/xxx/ 里的那串 username（不是昵称）
+    username: "determined-zhukovskydil"
   # 下面是还没填的，留空 = 自动跳过，填上就生效
   - crawler: atcoder
     username: ""

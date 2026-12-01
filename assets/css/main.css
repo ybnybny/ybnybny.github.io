@@ -1105,7 +1105,17 @@ ul.tree ul.tree {
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
-.oj-updated { margin-left: auto; color: var(--faint); }
+.oj-updated { color: var(--faint); }
+/* 右侧那一组（更新于 / OJHunt Lite）整体靠右：只让最后一个自动撑开左边距，
+   这样有没有 generated_at 都不会错位 */
+.oj-summary > :last-child { margin-left: auto; }
+
+/* 数据来源链接：不抢视线，hover 才出现 1px 下划线 */
+.oj-source a {
+  border-bottom: 1px solid transparent;
+  transition: color 0.15s, border-color 0.15s;
+}
+.oj-source a:hover { color: var(--fg); border-color: var(--line-strong); }
 
 .oj-table {
   width: 100%;
@@ -1158,7 +1168,7 @@ ul.tree ul.tree {
 #ojhunt { padding-top: 42px; }
 
 @media (max-width: 640px) {
-  .oj-updated { margin-left: 0; }
+  .oj-summary > :last-child { margin-left: 0; }
   .oj-table { font-size: 13.5px; }
   .oj-table .oj-user { font-size: 12px; }
 }
