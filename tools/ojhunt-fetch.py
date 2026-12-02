@@ -18,6 +18,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -239,6 +240,34 @@ def run_ojhunt(targets: list[str]) -> dict:
         raise SystemExit(f"ojhunt 输出的不是合法 JSON：{exc}") from None
 
 
+def retry_failures(payload: dict, targets: list[str], attempts: int = 2, delay: float = 6.0) -> dict:
+    """对失败的平台单独重试，成功的不再重复打扰对方服务器。
+
+    洛谷这类站会对机房 IP 限流，同一批请求里偶发失败，隔几秒重试多半就过了。
+    """
+    results = payload.get("results") or []
+    for attempt in range(1, attempts + 1):
+        failed = [r for r in results if not r.get("success")]
+        if not failed:
+            break
+        retry_targets = [
+            f"{r.get('username')}@{r.get('crawler')}"
+            for r in failed
+            if f"{r.get('username')}@{r.get('crawler')}" in targets
+        ]
+        if not retry_targets:
+            break
+        time.sleep(delay * attempt)
+        print(f"第 {attempt} 次重试：{' '.join(retry_targets)}", file=sys.stderr)
+        again = run_ojhunt(retry_targets).get("results") or []
+        fixed = {(r.get("crawler"), r.get("username")): r for r in again if r.get("success")}
+        for index, row in enumerate(results):
+            replacement = fixed.get((row.get("crawler"), row.get("username")))
+            if replacement:
+                results[index] = replacement
+    return payload
+
+
 def normalize(payload: dict, generated_at: str | None = None) -> dict:
     """裁剪 + 补时间戳，得到最终写盘的形状。"""
     results = [
@@ -288,6 +317,7 @@ def main() -> int:
                     print(f"显示名：{a['crawler']} → {a['title']}")
             return 0
         payload = run_ojhunt(targets) if targets else {}
+        payload = retry_failures(payload, targets)
         local_results = [
             LOCAL_FETCHERS[a["crawler"]](a["username"]) for a in local_targets
         ]
@@ -296,6 +326,16 @@ def main() -> int:
 
     data = normalize(payload)
     summary = data["summary"]
+
+    # 失败原因必须打进日志，否则 Actions 里只能看到页面上那句「查询失败」，
+    # error 字段一直躺在 data/ojhunt.json 里没人读（日志要授权的，事后也翻不到）。
+    for row in data["results"]:
+        if not row.get("success"):
+            print(
+                f"查询失败：{row.get('crawler')} / {row.get('username')} → "
+                f"{row.get('error') or '（ojhunt 没给错误信息）'}",
+                file=sys.stderr,
+            )
 
     # 一个都没成功时保留上一次的好数据，别用一堆空值把页面覆盖掉
     if summary["ok"] == 0 and summary["failed"] > 0:
