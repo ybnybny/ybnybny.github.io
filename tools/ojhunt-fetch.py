@@ -126,9 +126,12 @@ def load_config(path: Path) -> dict:
     return yaml.safe_load(text) or {}
 
 
-def iter_accounts(config: dict) -> list[tuple[str, str]]:
-    """把 accounts 规整成 (crawler, username)，跳过没填完的。"""
-    accounts: list[tuple[str, str]] = []
+def iter_accounts(config: dict) -> list[dict]:
+    """把 accounts 规整成 {crawler, username, title}，跳过没填完的。
+
+    title 是可选的显示名覆盖，留空就用 crawler 自带的标题（见 apply_titles）。
+    """
+    accounts: list[dict] = []
     for index, account in enumerate(config.get("accounts") or [], start=1):
         if not isinstance(account, dict):
             print(f"跳过第 {index} 项：格式应该是带 crawler / username 的映射", file=sys.stderr)
@@ -139,24 +142,45 @@ def iter_accounts(config: dict) -> list[tuple[str, str]]:
             # 空 username 是“还没填”的正常状态，不是错误，所以只提示不报错
             print(f"跳过第 {index} 项：crawler 或 username 为空", file=sys.stderr)
             continue
-        accounts.append((crawler, username))
+        accounts.append(
+            {
+                "crawler": crawler,
+                "username": username,
+                "title": str(account.get("title") or "").strip(),
+            }
+        )
     return accounts
 
 
-def collect_targets(accounts: list[tuple[str, str]]) -> list[str]:
+def collect_targets(accounts: list[dict]) -> list[str]:
     """把账号转成 ojhunt 要的 username@crawler 参数，本地实现的那几个不交给它。"""
     return [
-        f"{username}@{crawler}"
-        for crawler, username in accounts
-        if crawler not in LOCAL_FETCHERS
+        f"{a['username']}@{a['crawler']}"
+        for a in accounts
+        if a["crawler"] not in LOCAL_FETCHERS
     ]
 
 
-def collect_local_targets(accounts: list[tuple[str, str]]) -> list[tuple[str, str]]:
+def collect_local_targets(accounts: list[dict]) -> list[dict]:
     """挑出由本文件自己抓的账号。"""
-    return [
-        (crawler, username) for crawler, username in accounts if crawler in LOCAL_FETCHERS
-    ]
+    return [a for a in accounts if a["crawler"] in LOCAL_FETCHERS]
+
+
+def apply_titles(payload: dict, accounts: list[dict]) -> dict:
+    """把配置里写的 title 覆盖到结果上。
+
+    模板里的取法是 `or .title (index $names .crawler) .crawler`，也就是 JSON 里的
+    title 优先。所以改显示名必须在这里改数据，光改 ojhunt.html 里的 $names 表
+    对已经有 title 的平台是无效的。
+    """
+    overrides = {a["crawler"]: a["title"] for a in accounts if a["title"]}
+    if not overrides:
+        return payload
+    for row in payload.get("results") or []:
+        title = overrides.get(row.get("crawler"))
+        if title:
+            row["title"] = title
+    return payload
 
 
 def merge_local_results(payload: dict, local_results: list[dict]) -> dict:
@@ -257,14 +281,18 @@ def main() -> int:
         if args.dry_run:
             if targets:
                 print("将要执行：ojhunt --json " + " ".join(targets))
-            for crawler, username in local_targets:
-                print(f"将要在本地抓取：{username}@{crawler}")
+            for a in local_targets:
+                print(f"将要在本地抓取：{a['username']}@{a['crawler']}")
+            for a in accounts:
+                if a["title"]:
+                    print(f"显示名：{a['crawler']} → {a['title']}")
             return 0
         payload = run_ojhunt(targets) if targets else {}
         local_results = [
-            LOCAL_FETCHERS[crawler](username) for crawler, username in local_targets
+            LOCAL_FETCHERS[a["crawler"]](a["username"]) for a in local_targets
         ]
         payload = merge_local_results(payload, local_results)
+        payload = apply_titles(payload, accounts)
 
     data = normalize(payload)
     summary = data["summary"]

@@ -8,6 +8,14 @@
 #
 #  加一行 = 多统计一个平台。删掉全部 = 不显示这一块。
 #  username 留空的行会被自动跳过，所以可以先把平台全写上，再慢慢填。
+#
+#  想改页面上显示的平台名，就在那一行下面加 title，例如：
+#    - crawler: leetcode_cn
+#      username: "xxx"
+#      title: 力扣
+#  不写 title 就用 crawler 自带的标题（CodeForces / LibreOJ 这种）。
+#  注意：title 会写进 data/ojhunt.json，模板里它的优先级高于
+#  layouts/partials/ojhunt.html 那张 $names 兜底表——所以只改模板是不生效的。
 # ============================================================
 
 accounts:
@@ -24,6 +32,7 @@ accounts:
   # 如果你在国际站 leetcode.com 也有账号，另起一行写 crawler: leetcode，两个是不同平台。
   - crawler: leetcode_cn
     username: "determined-zhukovskydil"
+    title: leetcode(cn)
   # 下面是还没填的，留空 = 自动跳过，填上就生效
   - crawler: atcoder
     username: ""
